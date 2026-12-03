@@ -1,3 +1,5 @@
+#define MIN(X, Y) (((X) < (Y) ? (X) : (Y)))
+
 #define LIGHT_LEFT IN_4
 #define LIGHT_MID IN_3
 #define LIGHT_RIGHT IN_1
@@ -8,9 +10,9 @@
 #define MOTOR_BOTH OUT_AC
 
 // PID Controller constants
-#define KP 0.01
-#define KI 0.01
-#define KD 0.01
+#define KP 0.65
+#define KI 1
+#define KD 0.0001
 
 struct PID {
     int last_err;
@@ -18,28 +20,29 @@ struct PID {
     float integral;
 };
 
+int clip(int val, int min, int max) {
+    if (val < min)
+        return min;
+    if (val > max)
+        return max;
+    return val;
+}
+
 PID pid_ctrl(int sensor_a, int sensor_b, int dtime, PID pid) {
     int current_err = sensor_a - sensor_b;
     float integral = pid.integral + current_err * dtime;
     float derivative = (dtime > 0) ? ((current_err - pid.last_err) / dtime) : 0;
     float output = KP * current_err + KI * integral + KD * derivative;
     
+    // limit
+    integral = clip(integral, -1000, 1000);
+
     PID result;
     result.last_err = current_err;
     result.output = output;
     result.integral = integral;
 
     return result;
-}
-
-int get_light(int port, int cal) {
-    const int min = 0;
-    const int max = 100;
-    
-    int real = Sensor(port) - cal;
-    int norm = (real - min) * 100 / (max - min);
-
-    return norm;
 }
 
 int left_dif = 0;
@@ -61,6 +64,16 @@ void fmt_out(int line, string str, float num) {
     NumOut((StrLen(str) - 1) * 8, line, num);
 }
 
+int get_light(int port, int cal) {
+    const int min = 0;
+    const int max = 100;
+    
+    int real = Sensor(port) - cal;
+    int norm = (real - min) * 100 / (max - min);
+
+    return clip(norm, 0, 100);
+}
+
 void print_debug(PID data) {
     ClearScreen();
 
@@ -76,20 +89,25 @@ void print_debug(PID data) {
     // fmt_out(0, LCD_LINE4, "Distance:", SensorUS(IN_2));
 }
 
-int clip(int val, int min, int max) {
-    if (val < min)
-        return min;
-    if (val > max)
-        return max;
-    return val;
-}
-
 void turn() {
     long end_time = CurrentTick() + 1600;
     while (end_time - CurrentTick() > 0) {
         OnFwd(MOTOR_LEFT, 40);
         OnFwd(MOTOR_RIGHT, -40);
     }
+}
+
+void drive(int left, int right) {
+    int norm_left = clip(left, 0, 60);
+    int norm_right = clip(right, 0, 60);
+
+    OnFwd(MOTOR_LEFT, norm_left);
+    OnFwd(MOTOR_RIGHT, norm_right);
+}
+
+void motor_stop() {
+    Off(MOTOR_LEFT);
+    Off(MOTOR_RIGHT);
 }
 
 task main() {
@@ -101,7 +119,7 @@ task main() {
     SetSensorLowspeed(IN_2);
 
     long last_time = CurrentTick();
-    const int base_speed = 50;
+    const int base_speed = 40;
     
     PID steering;
     steering.output = 0;
@@ -121,8 +139,7 @@ task main() {
         if (steering.output < 100 && steering.output > -100) {
             OnFwd(MOTOR_BOTH, base_speed);
         } else {
-            OnFwd(MOTOR_LEFT, clip(base_speed - steering.output, 10, 80));
-            OnFwd(LIGHT_RIGHT, clip(base_speed + steering.output, 10, 80));
+            drive(base_speed - steering.output, base_speed + steering.output);
         }
 
         print_debug(steering);

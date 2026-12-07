@@ -1,5 +1,3 @@
-#define MIN(X, Y) (((X) < (Y) ? (X) : (Y)))
-
 #define LIGHT_LEFT IN_4
 #define LIGHT_MID IN_3
 #define LIGHT_RIGHT IN_1
@@ -10,9 +8,9 @@
 #define MOTOR_BOTH OUT_AC
 
 // PID Controller constants
-#define KP 0.65
-#define KI 1
-#define KD 0.0001
+#define KP 2.5
+#define KI 0.00001
+#define KD 0.1
 
 struct PID {
     int last_err;
@@ -34,8 +32,8 @@ PID pid_ctrl(int sensor_a, int sensor_b, int dtime, PID pid) {
     float derivative = (dtime > 0) ? ((current_err - pid.last_err) / dtime) : 0;
     float output = KP * current_err + KI * integral + KD * derivative;
     
-    // limit
-    integral = clip(integral, -1000, 1000);
+    // lim
+    // integral = clip(integral, -10000, 10000);
 
     PID result;
     result.last_err = current_err;
@@ -50,7 +48,7 @@ int mid_dif = 0;
 int right_dif = 0;
 
 void calibrate() {
-    long end = CurrentTick() + 100;
+    long end = CurrentTick() + 1000;
     while (CurrentTick() < end) {
         left_dif = Sensor(LIGHT_LEFT);
         mid_dif = Sensor(LIGHT_MID);
@@ -65,6 +63,8 @@ void fmt_out(int line, string str, float num) {
 }
 
 int get_light(int port, int cal) {
+    return Sensor(port) - cal;
+
     const int min = 0;
     const int max = 100;
     
@@ -98,8 +98,8 @@ void turn() {
 }
 
 void drive(int left, int right) {
-    int norm_left = clip(left, 0, 60);
-    int norm_right = clip(right, 0, 60);
+    int norm_left = clip(left, 0, 80);
+    int norm_right = clip(right, 0, 80);
 
     OnFwd(MOTOR_LEFT, norm_left);
     OnFwd(MOTOR_RIGHT, norm_right);
@@ -119,7 +119,7 @@ task main() {
     SetSensorLowspeed(IN_2);
 
     long last_time = CurrentTick();
-    const int base_speed = 40;
+    const int base_speed = 60;
     
     PID steering;
     steering.output = 0;
@@ -135,12 +135,8 @@ task main() {
         int right =  get_light(LIGHT_RIGHT, right_dif);
         steering = pid_ctrl(left, right, dtime, steering);
 
-        // react on steering data
-        if (steering.output < 100 && steering.output > -100) {
-            OnFwd(MOTOR_BOTH, base_speed);
-        } else {
-            drive(base_speed - steering.output, base_speed + steering.output);
-        }
+        OnRev(MOTOR_LEFT, clip(base_speed - steering.output, 0, 90));
+        OnRev(MOTOR_RIGHT, clip(base_speed + steering.output, 0, 90));
 
         print_debug(steering);
         Wait(100);
